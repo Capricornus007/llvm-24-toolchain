@@ -1,0 +1,95 @@
+name: build-llvm24
+on:
+  workflow_dispatch:
+    inputs:
+      llvm_ref:
+        description: llvm-project git ref to build
+        required: false
+        default: main
+      upload_release:
+        description: Upload llvm24-dist.tar.zst to release tag llvm24
+        type: boolean
+        required: false
+        default: true
+  schedule:
+    - cron: '37 4 1 * *'
+permissions:
+  contents: write
+concurrency:
+  group: build-llvm24
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout llvm-project
+        uses: actions/checkout@v4
+        with:
+          repository: llvm/llvm-project
+          ref: ${{ inputs.llvm_ref || 'main' }}
+          fetch-depth: 1
+          path: llvm-project
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build zstd
+      - name: Configure
+        run: |
+          cmake -G Ninja -S llvm-project/llvm -B llvm-build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_PROJECTS="clang;lld" \
+            -DLLVM_TARGETS_TO_BUILD="X86" \
+            -DCMAKE_INSTALL_PREFIX="$PWD/llvm24-dist" \
+            -DCMAKE_C_COMPILER=gcc \
+            -DCMAKE_CXX_COMPILER=g++ \
+            -DCMAKE_C_FLAGS="-O3 -pipe" \
+            -DCMAKE_CXX_FLAGS="-O3 -pipe" \
+            -DLLVM_ENABLE_ASSERTIONS=OFF \
+            -DLLVM_INCLUDE_TESTS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_BUILD_LLVM_DYLIB=ON \
+            -DLLVM_LINK_LLVM_DYLIB=ON \
+            -DCLANG_LINK_CLANG_DYLIB=ON \
+            -DLLVM_ENABLE_RTTI=ON \
+            -DLLVM_PARALLEL_LINK_JOBS=2 \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-O1 -Wl,--as-needed" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-O1 -Wl,--as-needed"
+      - name: Build and install
+        run: |
+          ninja -C llvm-build install
+          cp -L /usr/lib/x86_64-linux-gnu/libstdc++.so.6 llvm24-dist/lib/libstdc++.so.6
+          cp -L /lib/x86_64-linux-gnu/libgcc_s.so.1 llvm24-dist/lib/libgcc_s.so.1
+          {
+            echo "LLVM/clang 24.0.0git toolchain (FullLTO shared libs) built by GitHub Actions"
+            echo "clang version: $(llvm24-dist/bin/clang --version | head -n 1)"
+            echo "lld version: $(llvm24-dist/bin/ld.lld --version | head -n 1)"
+            echo "binaries in bin/, shared libraries in lib/"
+            echo "includes libstdc++.so.6 and libgcc_s.so.1 from the build runner"
+          } > llvm24-dist/README.txt
+      - name: Package
+        run: |
+          tar -C llvm24-dist -I 'zstd -19 -T0' -cf "$PWD/llvm24-dist.tar.zst" .
+          sha256sum llvm24-dist.tar.zst | tee llvm24-dist.tar.zst.sha256
+          ls -l llvm24-dist.tar.zst
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: llvm24-dist
+          path: |
+            llvm24-dist.tar.zst
+            llvm24-dist.tar.zst.sha256
+          retention-days: 90
+      - name: Publish to release llvm24
+        if: ${{ github.event_name == 'schedule' || inputs.upload_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=llvm24
+          sha=$(cut -d' ' -f1 llvm24-dist.tar.zst.sha256)
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "LLVM 24 CI toolchain" --notes "LLVM/clang 24.0.0git toolchain rebuilt by GitHub Actions."
+          fi
+          gh release upload "$tag" llvm24-dist.tar.zst llvm24-dist.tar.zst.sha256 --clobber
+          gh release edit "$tag" --notes "Fixed CI toolchain asset for clang/LLD 24 (LLVM 24.0.0git). sha256 ${sha}"
