@@ -8,7 +8,7 @@ Assets:
 - `llvm24-dist.tar.zst`
 - `llvm24-dist.tar.zst.sha256`
 
-Current asset: `llvm24-dist.tar.zst` (sha256 `e76b79f0439a931c540a56a8efaffb95eea186825f98aea7856827419fb33c49`)
+Current asset: `llvm24-dist.tar.zst` (sha256 `44a048a3ad12230f8a0ffc244f885d20ecb234692b9680c5dd6ae41835eba89c`)
 
 ## Workflows
 
