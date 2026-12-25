@@ -53,6 +53,7 @@ jobs:
             -DLLVM_LINK_LLVM_DYLIB=ON \
             -DCLANG_LINK_CLANG_DYLIB=ON \
             -DLLVM_ENABLE_RTTI=ON \
+            -DLLVM_ENABLE_LIBXML2=OFF \
             -DLLVM_PARALLEL_LINK_JOBS=2 \
             -DCMAKE_EXE_LINKER_FLAGS="-Wl,-O1 -Wl,--as-needed" \
             -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-O1 -Wl,--as-needed"
@@ -63,11 +64,15 @@ jobs:
           cp -L /lib/x86_64-linux-gnu/libgcc_s.so.1 llvm24-dist/lib/libgcc_s.so.1
           {
             echo "LLVM/clang 24.0.0git toolchain (FullLTO shared libs) built by GitHub Actions"
+            echo "llvm-project commit: $(git -C llvm-project rev-parse HEAD)"
             echo "clang version: $(llvm24-dist/bin/clang --version | head -n 1)"
             echo "lld version: $(llvm24-dist/bin/ld.lld --version | head -n 1)"
             echo "binaries in bin/, shared libraries in lib/"
             echo "includes libstdc++.so.6 and libgcc_s.so.1 from the build runner"
+            echo "built with -DLLVM_TARGETS_TO_BUILD=\"X86;BPF\" (clang --print-targets 必須含 bpf)"
           } > llvm24-dist/README.txt
+          llvm24-dist/bin/clang --print-targets | tee /tmp/llvm-targets.txt
+          grep -q bpf /tmp/llvm-targets.txt || { echo "::error::clang 缺少 BPF target"; exit 1; }
       - name: Package
         run: |
           tar -C llvm24-dist -I 'zstd -19 -T0' -cf "$PWD/llvm24-dist.tar.zst" .
@@ -85,6 +90,9 @@ jobs:
         if: ${{ github.event_name == 'schedule' || inputs.upload_release }}
         env:
           GH_TOKEN: ${{ github.token }}
+          # actions/checkout 把 llvm-project 放在子目錄，工作目錄本身不是 git repo；
+          # 沒指定 repo 時 gh 會嘗試讀 git remote 而失敗（run 51788368982 實測）。
+          GH_REPO: ${{ github.repository }}
         run: |
           tag=llvm24
           sha=$(cut -d' ' -f1 llvm24-dist.tar.zst.sha256)
