@@ -39,7 +39,7 @@ jobs:
           cmake -G Ninja -S llvm-project/llvm -B llvm-build \
             -DCMAKE_BUILD_TYPE=Release \
             -DLLVM_ENABLE_PROJECTS="clang;lld" \
-            -DLLVM_TARGETS_TO_BUILD="X86" \
+            -DLLVM_TARGETS_TO_BUILD="X86;BPF" \
             -DCMAKE_INSTALL_PREFIX="$PWD/llvm24-dist" \
             -DCMAKE_C_COMPILER=gcc \
             -DCMAKE_CXX_COMPILER=g++ \
